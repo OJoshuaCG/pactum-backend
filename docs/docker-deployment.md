@@ -408,6 +408,18 @@ sudo certbot --nginx -d tudominio.com
 
 ---
 
+## Primer Usuario Admin
+
+Después de levantar los servicios, el primer admin se crea con el seed script. Primero crea un plan y un tenant vía la API, luego ejecuta:
+
+```bash
+docker compose exec api python scripts/seed_admin.py
+```
+
+El script lista los tenants disponibles y solicita interactivamente los datos del admin. Ver [Guía de Inicio](getting-started.md#flujo-de-uso-de-la-api) para el flujo completo de configuración inicial.
+
+---
+
 ## Checklist de Despliegue
 
 - [ ] `.env` configurado con valores de producción
@@ -417,6 +429,8 @@ sudo certbot --nginx -d tudominio.com
 - [ ] `CORS_ORIGINS` con dominios exactos (no `*` en producción)
 - [ ] Migraciones aplicadas (`alembic upgrade head`)
 - [ ] Health check respondiendo (`GET /health → 200`)
+- [ ] Al menos un plan y un tenant creados
+- [ ] Primer usuario admin creado (`scripts/seed_admin.py`)
 - [ ] SSL/HTTPS configurado y funcionando
 - [ ] Certificados con renovación automática
 - [ ] Puertos 80 y 443 abiertos, resto cerrados

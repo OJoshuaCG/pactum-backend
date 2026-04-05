@@ -39,6 +39,16 @@ Tenant crea contrato (steps + fields + template)
 
 ---
 
+## Documentación
+
+| Documento | Descripción |
+|---|---|
+| [Guía de Inicio](docs/getting-started.md) | Setup local, primer admin, **flujo completo de la API** |
+| [Despliegue con Docker](docs/docker-deployment.md) | Docker + Nginx + SSL, checklist de producción |
+| [Estructura del Proyecto](docs/project-structure.md) | Organización de carpetas y convenciones |
+
+---
+
 ## Inicio Rápido
 
 ### 1. Clonar e instalar

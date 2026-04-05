@@ -45,8 +45,10 @@ WORKDIR /app
 # Copiar entorno virtual y código desde el builder (con ownership correcto)
 COPY --from=builder --chown=appuser:appuser /app /app
 
-# Hacer ejecutable el entrypoint (como root antes de cambiar de usuario)
-RUN chmod +x /app/docker/scripts/entrypoint.sh
+# Normalizar line endings (CRLF→LF) y hacer ejecutable el entrypoint
+# Necesario al desarrollar en Windows donde Git puede convertir .sh a CRLF
+RUN sed -i 's/\r//' /app/docker/scripts/entrypoint.sh \
+    && chmod +x /app/docker/scripts/entrypoint.sh
 
 USER appuser
 

@@ -43,9 +43,44 @@ PYEOF
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Función: aplicar migraciones Alembic
+#
+# Maneja tres escenarios:
+#   1. BD vacía (primer arranque)         → alembic upgrade head crea todo
+#   2. BD pre-inicializada con schema.sql → stamp head, luego upgrade head
+#   3. BD con alembic_version             → upgrade head aplica solo lo pendiente
 # ─────────────────────────────────────────────────────────────────────────────
 run_migrations() {
-    echo "[entrypoint] Aplicando migraciones Alembic..."
+    echo "[entrypoint] Verificando estado de migraciones Alembic..."
+
+    # Detectar si alembic_version existe y si hay tablas en la BD
+    read -r has_alembic has_tables < <(python - <<'PYEOF' 2>/dev/null
+import pymysql, os
+conn = pymysql.connect(
+    host=os.getenv("DB_HOST", "db"),
+    port=int(os.getenv("DB_PORT", "3306")),
+    user=os.getenv("DB_USER"),
+    password=os.getenv("DB_PASS"),
+    database=os.getenv("DB_NAME"),
+    connect_timeout=5,
+)
+cur = conn.cursor()
+cur.execute("SHOW TABLES LIKE 'alembic_version'")
+has_alembic = 1 if cur.fetchone() else 0
+cur.execute("SHOW TABLES")
+has_tables = 1 if cur.fetchall() else 0
+conn.close()
+print(has_alembic, has_tables)
+PYEOF
+    )
+
+    if [ "${has_alembic:-0}" = "0" ] && [ "${has_tables:-0}" = "1" ]; then
+        # BD inicializada con schema.sql: registrar estado actual sin ejecutar SQL
+        echo "[entrypoint] BD pre-existente sin alembic_version detectada."
+        echo "[entrypoint] Marcando migraciones como aplicadas (stamp head)..."
+        alembic stamp head
+    fi
+
+    echo "[entrypoint] Aplicando migraciones pendientes..."
     alembic upgrade head
     echo "[entrypoint] Migraciones aplicadas correctamente."
 }

@@ -238,9 +238,250 @@ Get-Process -Id (Get-NetTCPConnection -LocalPort 8000).OwningProcess | Stop-Proc
 
 ---
 
+## Paso 8: Primer Usuario Admin
+
+El sistema es **multitenant**: los usuarios pertenecen a un tenant. Para crear el primer admin necesitas:
+1. Un tenant registrado en la BD (ver flujo en el siguiente paso)
+2. El script `scripts/seed_admin.py`
+
+```bash
+# Desarrollo local
+uv run python scripts/seed_admin.py
+
+# En Docker
+docker compose exec api python scripts/seed_admin.py
+```
+
+El script muestra los tenants disponibles e interactivamente solicita: ID del tenant, email, nombre completo y contraseña.
+
+> **Nota de seguridad**: el script usa `PBKDF2-SHA256` (stdlib). Al implementar autenticación JWT con `passlib[bcrypt]`, actualizar `hash_password()` en el script para usar `bcrypt.hash(password)`.
+
+---
+
+## Flujo de Uso de la API
+
+La API cubre el ciclo completo de vida de un contrato dinámico. El flujo correcto es:
+
+```
+[1] Planes ──► [2] Tenant ──► [3] Suscripción ──► [4] Admin (seed)
+                                                         │
+                    ┌────────────────────────────────────┘
+                    ▼
+[5] Clientes ──► [6] Contrato ──► [7] Steps/Fields/Template ──► [8] Activar
+                                                                      │
+                    ┌─────────────────────────────────────────────────┘
+                    ▼
+[9] Submission ──► [10] Wizard público (cliente) ──► [11] Generar documento
+```
+
+### Fase 1 — Configuración de plataforma
+
+> Estos pasos se hacen una sola vez para configurar la plataforma.
+
+**1. Crear planes de suscripción** — `POST /api/v1/plans/`
+
+```json
+{
+  "name": "starter",
+  "price_monthly": 29.99,
+  "price_yearly": 299.99,
+  "max_users": 5,
+  "max_contracts": 10,
+  "max_submissions": 500,
+  "max_storage_mb": 1024,
+  "features": {"ai_import": false, "custom_branding": false}
+}
+```
+
+Crea los planes antes de registrar tenants. Sugerencia: `free`, `starter`, `pro`, `enterprise`.
+
+**2. Crear un tenant** — `POST /api/v1/tenants/`
+
+```json
+{
+  "name": "Empresa Demo S.A.",
+  "slug": "empresa-demo",
+  "email": "contacto@empresademo.com"
+}
+```
+
+El `slug` es el identificador único del tenant en URLs. Debe ser único globalmente.
+
+**3. Suscribir el tenant a un plan** — `POST /api/v1/tenants/{tenant_id}/subscribe`
+
+```json
+{
+  "plan_id": 1,
+  "billing_cycle": "monthly"
+}
+```
+
+Sin suscripción activa, los límites del plan no se pueden validar (`v_tenant_usage`).
+
+**4. Crear el primer admin** — usar `scripts/seed_admin.py` (ver paso anterior).
+
+---
+
+### Fase 2 — Operaciones del tenant
+
+**5. Registrar clientes** — `POST /api/v1/clients/`
+
+Los clientes son los **destinatarios** de los contratos. No tienen acceso al panel.
+
+```json
+{
+  "tenant_id": 1,
+  "full_name": "Juan Pérez",
+  "email": "juan@ejemplo.com",
+  "phone": "+52 55 1234 5678"
+}
+```
+
+**6. Crear un contrato** — `POST /api/v1/contracts/`
+
+El contrato define la **estructura del wizard** (es el molde, no el documento final).
+
+```json
+{
+  "tenant_id": 1,
+  "name": "Contrato de Servicios",
+  "slug": "contrato-servicios",
+  "description": "Contrato estándar para prestación de servicios"
+}
+```
+
+El contrato se crea en estado `draft`. Solo los contratos `active` reciben submissions.
+
+**7. Construir el wizard (steps, fields, template)**
+
+Agregar pasos — `POST /api/v1/contracts/{id}/steps`:
+
+```json
+{"title": "Datos personales", "description": "Información del contratante", "order": 1}
+```
+
+Agregar campos a cada paso — `POST /api/v1/contracts/{id}/steps/{step_id}/fields`:
+
+```json
+{
+  "label": "Nombre completo",
+  "variable_name": "nombre_completo",
+  "field_type": "text",
+  "is_required": true,
+  "order": 1
+}
+```
+
+Tipos disponibles: `text`, `textarea`, `number`, `date`, `select`, `radio`, `checkbox`, `file`, `signature`.
+
+Para `select`, `radio` o `checkbox`, agregar opciones — `POST .../fields/{field_id}/options`:
+
+```json
+{"label": "Persona física", "value": "fisica", "order": 1}
+```
+
+> El `variable_name` debe ser **único dentro del contrato** y se usa como placeholder en el template: `{{ nombre_completo }}`.
+
+Subir el template HTML/Jinja2 — `POST /api/v1/contracts/{id}/templates`:
+
+```json
+{
+  "content": "<html><body><p>Yo, {{ nombre_completo }}, acepto los términos...</p></body></html>",
+  "notes": "Versión 1"
+}
+```
+
+**8. Activar el contrato** — `PATCH /api/v1/contracts/{id}/status`
+
+```json
+{"status": "active"}
+```
+
+Estados: `draft → active → archived` (unidireccional, solo `active` acepta submissions).
+
+---
+
+### Fase 3 — Ciclo de vida de una submission
+
+**9. Crear submission** — `POST /api/v1/submissions/`
+
+La submission es la **instancia de llenado** de un contrato para un cliente. Genera un `access_token`.
+
+```json
+{
+  "tenant_id": 1,
+  "contract_id": 1,
+  "client_id": 1,
+  "expires_at": "2026-12-31T23:59:59"
+}
+```
+
+La respuesta incluye el `access_token` (64 chars hex) que se comparte con el cliente.
+
+**10. El cliente llena el wizard** — endpoints públicos (sin auth)
+
+Ver el formulario:
+```http
+GET /api/v1/public/submissions/{access_token}
+```
+
+Guardar valores de cada paso:
+```http
+POST /api/v1/public/submissions/{access_token}/steps/{step_number}
+Body: {"values": {"nombre_completo": "Juan Pérez", "fecha": "2026-04-04"}}
+```
+
+Subir archivos:
+```http
+POST /api/v1/public/submissions/{access_token}/files/{field_id}
+Content-Type: multipart/form-data  →  field: file
+```
+
+Guardar firma digital (PNG del canvas):
+```http
+POST /api/v1/public/submissions/{access_token}/signatures/{field_id}
+Content-Type: multipart/form-data  →  field: file
+```
+
+Completar el wizard:
+```http
+POST /api/v1/public/submissions/{access_token}/complete
+```
+
+**11. Generar el documento final** — `POST /api/v1/submissions/{id}/documents/generate`
+
+```json
+{"format": "pdf", "notes": "Generado tras completar wizard"}
+```
+
+El sistema renderiza el template HTML con los valores de la submission (Jinja2) y registra el documento.
+
+---
+
+### Resumen de módulos y orden de uso
+
+| # | Módulo | Prefijo | Quién lo usa |
+|---|---|---|---|
+| 1 | Plans | `POST /api/v1/plans/` | Super admin (una vez) |
+| 2 | Tenants | `POST /api/v1/tenants/` | Super admin |
+| 3 | Subscribe | `POST /api/v1/tenants/{id}/subscribe` | Super admin |
+| 4 | Admin | `scripts/seed_admin.py` | Super admin |
+| 5 | Clients | `POST /api/v1/clients/` | Admin del tenant |
+| 6 | Contracts | `POST /api/v1/contracts/` | Admin / Editor |
+| 7 | Steps + Fields + Templates | `POST /api/v1/contracts/{id}/steps` ... | Admin / Editor |
+| 8 | Activar contrato | `PATCH /api/v1/contracts/{id}/status` | Admin |
+| 9 | Submissions | `POST /api/v1/submissions/` | Admin / Editor |
+| 10 | Wizard público | `/api/v1/public/submissions/{token}` | Cliente final |
+| 11 | Generar doc | `POST /api/v1/submissions/{id}/documents/generate` | Sistema / Admin |
+
+Documentación interactiva completa en: `http://localhost:8000/api/v1/docs`
+
+---
+
 ## Próximos Pasos
 
 1. Leer [Estructura del Proyecto](project-structure.md)
 2. Entender el [Versionado de API](features/api-versioning.md)
 3. Ver cómo usar las [Respuestas Estándar](features/response-format.md)
-4. Agregar tus propios modelos y endpoints
+4. Consultar [Despliegue con Docker](docker-deployment.md) para producción
+5. Agregar tus propios modelos y endpoints
