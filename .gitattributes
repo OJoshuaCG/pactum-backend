@@ -1,0 +1,18 @@
+# Normalizar line endings al hacer commit
+* text=auto
+
+# Forzar LF para archivos que se ejecutan en Linux (Docker, CI)
+*.sh    text eol=lf
+*.py    text eol=lf
+
+# Forzar CRLF para archivos de Windows
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binarios — sin conversión
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.pdf   binary
+*.ico   binary
