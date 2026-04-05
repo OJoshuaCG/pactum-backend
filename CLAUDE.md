@@ -1,10 +1,32 @@
-# FastAPI Template - Guía para Agentes de IA
+# Dynamic Contracts — Guía para Agentes de IA
 
 Este documento proporciona contexto y guías para agentes de IA que trabajen en este proyecto.
 
 ## Descripción del Proyecto
 
-**Template de FastAPI** diseñado para ser la base de nuevos proyectos. Incluye configuración robusta, mejores prácticas y herramientas esenciales para desarrollo profesional.
+**Dynamic Contracts** es un SaaS multitenant para creación, distribución y firma de contratos dinámicos.
+Las empresas (tenants) construyen formularios wizard desde un contrato real; el cliente final recibe un enlace, completa el wizard paso a paso (con campos, archivos y firmas digitales) y el sistema genera el documento final (PDF/DOCX).
+
+### Dominio del negocio
+
+- **subscription_plans / tenant_subscriptions**: Modelo de suscripción SaaS (free, starter, pro, enterprise).
+- **tenants**: Empresas/clientes del SaaS. Aislamiento total por `tenant_id`.
+- **users**: Empleados del tenant con roles (admin, editor, viewer).
+- **clients**: Destinatarios de contratos. No tienen acceso al panel.
+- **contracts**: Definición del formulario wizard (slug único por tenant, estados: draft→active→archived).
+- **contract_steps / contract_fields / field_options**: Constructor del wizard. `variable_name` debe ser único por contrato.
+- **contract_templates**: Versiones del documento HTML/Jinja2 con placeholders `{{variable_name}}`.
+- **contract_submissions**: Instancia de llenado. Acceso por `access_token` (CHAR 64, hex).
+- **submission_field_values / submission_files / submission_signatures**: Datos capturados.
+- **generated_documents**: Documentos finales (PDF/DOCX).
+- **ai_import_jobs**: Jobs de análisis de documentos con IA para auto-generar contratos.
+
+### Vistas SQL importantes
+
+- `v_active_contracts` — Contratos activos con conteo de steps y campos.
+- `v_submission_summary` — Submissions con info de contrato, cliente y documento.
+- `v_tenant_usage` — Uso de recursos por tenant (para validar límites del plan).
+- `v_fields_with_options` — Campos con opciones serializadas en JSON.
 
 ### Arquitectura: Pseudo-MVC (Sin Vista)
 
@@ -27,10 +49,26 @@ main.py (FastAPI principal)
 
 `create_versioned_app()` en `app/core/versioned_app.py` crea sub-apps con todo configurado: middlewares, handlers de excepciones, rate limiting, CORS, documentación.
 
+### Mapa de Endpoints v1
+
+| Grupo | Prefijo | Descripción |
+|---|---|---|
+| Plans | `/api/v1/plans` | CRUD planes de suscripción |
+| Tenants | `/api/v1/tenants` | CRUD tenants + suscripción + uso |
+| Clients | `/api/v1/clients` | CRUD clientes del tenant |
+| Contracts | `/api/v1/contracts` | CRUD contratos + steps + fields + options + templates |
+| Submissions (tenant) | `/api/v1/submissions` | Gestión de submissions, archivos, documentos |
+| Submissions (público) | `/api/v1/public/submissions` | Wizard de firma sin auth — acceso por token |
+| AI Import | `/api/v1/ai/import` | Upload de documentos para análisis con IA |
+
+**Endpoints públicos** (sin autenticación): `GET /public/submissions/{token}`, `POST /public/submissions/{token}/steps/{n}`, `POST /public/submissions/{token}/complete`, `POST /public/submissions/{token}/files/{fid}`, `POST /public/submissions/{token}/signatures/{fid}`.
+
+Cuando se implemente auth JWT, solo los endpoints públicos deben quedar exentos del middleware de autenticación.
+
 ## Estructura de Carpetas
 
 ```
-fastapi-template/
+dinamic-contract/
 ├── app/
 │   ├── core/
 │   │   ├── environments.py     # Todas las variables de entorno
@@ -39,7 +77,14 @@ fastapi-template/
 │   │   ├── database.py         # Gestión de conexiones (pool SQLAlchemy)
 │   │   ├── limiter.py          # Singleton Limiter de SlowAPI
 │   │   └── versioned_app.py    # Factory create_versioned_app()
-│   ├── controllers/            # Lógica de negocio (MVC)
+│   ├── controllers/
+│   │   ├── plan_controller.py
+│   │   ├── tenant_controller.py
+│   │   ├── client_controller.py
+│   │   ├── contract_controller.py   # Contracts, Steps, Fields, Options, Templates
+│   │   ├── submission_controller.py # Submissions, Files, Signatures, Docs + Public
+│   │   ├── ai_import_controller.py
+│   │   └── user_controller.py
 │   ├── exceptions/
 │   │   ├── AppHttpException.py # Excepción personalizada con tracking
 │   │   ├── HandlerExceptions.py# Handlers globales de excepciones
@@ -50,30 +95,46 @@ fastapi-template/
 │   │   └── RequestSizeMiddleware.py# Límite de tamaño de request
 │   ├── models/
 │   │   ├── base.py             # DeclarativeBase + TimestampMixin SQLAlchemy 2.0
-│   │   ├── user.py             # Modelo ORM de ejemplo
-│   │   ├── *_model.py          # Modelos de datos (SQL directo)
-│   │   └── __init__.py         # CRÍTICO: todos los modelos deben importarse aquí
+│   │   ├── plan_model.py
+│   │   ├── tenant_model.py     # Tenants + Subscriptions + Usage (v_tenant_usage)
+│   │   ├── client_model.py
+│   │   ├── contract_model.py   # Contracts, Steps, Fields, Options, Templates
+│   │   ├── submission_model.py # Submissions, FieldValues, Files, Signatures, Docs
+│   │   ├── ai_import_model.py
+│   │   └── user_model.py
 │   ├── routes/
 │   │   ├── health.py           # GET /health (en app principal)
 │   │   └── v1/
-│   │       ├── __init__.py     # Router v1 que agrupa sub-routers
+│   │       ├── routes.py       # Agrega todos los routers de v1
+│   │       ├── plans.py
+│   │       ├── tenants.py
+│   │       ├── clients.py
+│   │       ├── contracts.py    # Contracts + Steps + Fields + Options + Templates
+│   │       ├── submissions.py  # Submissions (tenant) + public_router (wizard)
+│   │       ├── ai_import.py
 │   │       └── test.py         # Endpoints de ejemplo/testing
-│   ├── schemas/                # Schemas Pydantic (opcional)
+│   ├── schemas/
+│   │   ├── plan.py
+│   │   ├── tenant.py           # TenantOut, SubscriptionOut, TenantUsageOut
+│   │   ├── client.py
+│   │   ├── contract.py         # Contract, Step, Field, FieldOption, Template
+│   │   ├── submission.py       # Submission, PublicSubmission, File, Signature, Document
+│   │   └── ai_import.py
 │   └── utils/
 │       ├── response.py         # ApiResponse[T], success(), paginated(), empty()
 │       ├── pagination.py       # PaginationParams, PaginationDep
 │       ├── file_upload.py      # save_upload(), save_uploads()
 │       └── dict_utils.py       # Sanitización de dicts (usado por database.py)
+├── docs/
+│   └── database/
+│       └── schema.sql          # DDL completo de la BD (MariaDB)
 ├── alembic/
 │   ├── versions/               # Migraciones generadas
-│   └── env.py                  # Configuración Alembic integrada con el proyecto
-├── docs/                       # Documentación completa
-│   ├── features/               # Por feature: cors, rate-limiting, pagination, etc.
-│   └── development/            # Guías de desarrollo
+│   └── env.py
 ├── uploads/                    # Archivos temporales de upload (.gitkeep)
 ├── main.py                     # Punto de entrada
-├── pyproject.toml              # Dependencias y configuración
-└── .env.example                # Template de variables de entorno
+├── pyproject.toml
+└── .env.example
 ```
 
 ## Componentes Clave
