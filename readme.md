@@ -1,91 +1,225 @@
-# FastAPI Template
+# Dynamic Contracts — SaaS Backend
 
-> **Plantilla profesional de FastAPI lista para producción, con arquitectura MVC, versionado de API, seguridad, utilidades y mejores prácticas integradas.**
+> **Plataforma SaaS multitenant para creación, distribución y firma de contratos dinámicos.**
+> Backend construido con FastAPI, arquitectura MVC, API versionada y MariaDB.
 
-## Características
+---
+
+## ¿Qué es Dynamic Contracts?
+
+Sistema que permite a empresas (tenants) crear formularios wizard a partir de contratos reales.
+El cliente final recibe un enlace, completa el wizard paso a paso (con archivos, firmas digitales y campos dinámicos), y el sistema genera el documento final (PDF/DOCX) con sus datos.
+
+**Flujo principal:**
+```
+Tenant crea contrato (steps + fields + template)
+  → Genera submission (access_token)
+  → Comparte link al cliente
+  → Cliente llena wizard (/public/submissions/{token})
+  → Sistema genera documento final
+```
+
+---
+
+## Características Técnicas
 
 | Categoría | Funcionalidad |
 |---|---|
-| **Arquitectura** | Patrón MVC (Routes → Controllers → Models), API versionada por sub-apps |
-| **Respuestas** | Envelope estándar (`ApiResponse[T]`) con helpers `success()`, `paginated()`, `empty()` |
-| **Middlewares** | Context, Logger (configurable), CORS, Rate Limiting, Request Size |
-| **Seguridad** | JWT (`JWTService`), cifrado Fernet (`CryptoService`), gestión de secretos |
-| **Base de Datos** | SQLAlchemy 2.0, SQL directo, Stored Procedures, pool de conexiones |
-| **Migraciones** | Alembic configurado y listo para usar |
-| **Errores** | Handlers globales para `AppHttpException`, `RequestValidationError`, `RateLimitExceeded` |
-| **Paginación** | `PaginationDep` inyectable con `Depends()`, respuesta estandarizada |
-| **File Upload** | `save_upload()` / `save_uploads()` con validación de tipo y tamaño |
+| **Arquitectura** | MVC (Routes → Controllers → Models), API versionada por sub-apps |
+| **Multitenancy** | Aislamiento completo por tenant_id en todas las tablas |
+| **Respuestas** | Envelope estándar `ApiResponse[T]` con `success()`, `paginated()`, `empty()` |
+| **Middlewares** | Context, Logger, CORS, Rate Limiting, Request Size |
+| **Base de Datos** | MariaDB 10.6+ / MySQL 8.0+, SQL directo, pool de conexiones SQLAlchemy |
+| **Migraciones** | Alembic configurado |
+| **Errores** | Handlers globales: `AppHttpException`, `RequestValidationError`, `RateLimitExceeded` |
+| **Paginación** | `PaginationDep` inyectable, respuesta estandarizada |
+| **File Upload** | `save_upload()` con validación de tipo y tamaño |
 | **Logging** | Logger centralizado con trazabilidad por Request ID |
-| **Configuración** | Variables de entorno centralizadas en `environments.py` |
+| **Seguridad** | JWT (`JWTService`), cifrado Fernet, gestión de secretos |
 
 ---
 
 ## Inicio Rápido
 
-### 1. Clonar y preparar
+### 1. Clonar e instalar
 
 ```bash
-git clone <tu-repositorio>
-cd fastapi-template
+git clone <repositorio>
+cd dinamic-contract
 
-# Si inicias un proyecto nuevo desde esta plantilla:
-rm -rf .git && git init
-```
-
-### 2. Instalar uv (gestor de paquetes)
-
-```bash
-# Linux / macOS
+# Instalar uv (gestor de paquetes)
+# Linux/macOS:
 curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Windows (PowerShell)
+# Windows (PowerShell):
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
 
-### 3. Instalar dependencias
-
-```bash
 uv sync
 ```
 
-### 4. Configurar entorno
+### 2. Configurar entorno
 
 ```bash
 cp .env.example .env
+# Editar .env con tus credenciales de MariaDB
 ```
 
-Editar `.env` con tus valores (ver [Variables de Entorno](#variables-de-entorno)).
+### 3. Crear base de datos
 
-### 5. Ejecutar
+```sql
+-- Ejecutar en MariaDB / MySQL
+SOURCE docs/database/schema.sql;
+```
+
+### 4. Ejecutar
 
 ```bash
-# Desarrollo con hot-reload
 uv run uvicorn main:app --reload
-
-# Puerto específico
+# Con puerto específico:
 uv run uvicorn main:app --reload --host 0.0.0.0 --port 8080
 ```
 
-### 6. Verificar
+### 5. Verificar
 
 | URL | Descripción |
 |---|---|
 | `http://localhost:8000/health` | Health check |
-| `http://localhost:8000/api/v1/docs` | Swagger UI v1 |
-| `http://localhost:8000/api/v1/redoc` | ReDoc v1 |
-| `http://localhost:8000/api/v1/test/ping` | Endpoint de prueba |
+| `http://localhost:8000/api/v1/docs` | Swagger UI (todos los endpoints) |
+| `http://localhost:8000/api/v1/redoc` | ReDoc |
+
+---
+
+## Endpoints de la API v1
+
+Documentación interactiva completa en `/api/v1/docs`.
+
+### Plans — `/api/v1/plans`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/plans/` | Lista planes activos |
+| GET | `/plans/all` | Lista todos los planes (admin) |
+| GET | `/plans/{id}` | Detalle de un plan |
+| POST | `/plans/` | Crea plan |
+| PUT | `/plans/{id}` | Actualiza plan |
+
+### Tenants — `/api/v1/tenants`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/tenants/` | Lista tenants (filtro por status) |
+| POST | `/tenants/` | Crea tenant |
+| GET | `/tenants/{id}` | Detalle del tenant |
+| PUT | `/tenants/{id}` | Actualiza tenant |
+| DELETE | `/tenants/{id}` | Elimina tenant |
+| GET | `/tenants/{id}/subscription` | Suscripción activa |
+| POST | `/tenants/{id}/subscribe` | Suscribir a un plan |
+| GET | `/tenants/{id}/usage` | Estadísticas de uso |
+
+### Clients — `/api/v1/clients`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/clients/?tenant_id=X` | Lista clientes (paginado) |
+| POST | `/clients/` | Registra cliente |
+| GET | `/clients/{id}` | Detalle del cliente |
+| PUT | `/clients/{id}` | Actualiza cliente |
+| DELETE | `/clients/{id}` | Elimina cliente |
+
+### Contracts — `/api/v1/contracts`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/contracts/?tenant_id=X` | Lista contratos (paginado, filtro por status) |
+| POST | `/contracts/` | Crea contrato (status: draft) |
+| GET | `/contracts/{id}` | Detalle del contrato |
+| PUT | `/contracts/{id}` | Actualiza nombre/descripción |
+| PATCH | `/contracts/{id}/status` | Cambia estado: draft→active→archived |
+| DELETE | `/contracts/{id}` | Elimina contrato (solo draft/archived) |
+
+**Steps (pasos del wizard):**
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/contracts/{id}/steps` | Lista pasos ordenados |
+| POST | `/contracts/{id}/steps` | Agrega paso |
+| PUT | `/contracts/{id}/steps/reorder` | Reordena pasos |
+| PUT | `/contracts/{id}/steps/{step_id}` | Actualiza paso |
+| DELETE | `/contracts/{id}/steps/{step_id}` | Elimina paso |
+
+**Fields (campos del formulario):**
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/contracts/{id}/steps/{sid}/fields` | Lista campos con opciones |
+| POST | `/contracts/{id}/steps/{sid}/fields` | Agrega campo |
+| PUT | `/contracts/{id}/steps/{sid}/fields/{fid}` | Actualiza campo |
+| DELETE | `/contracts/{id}/steps/{sid}/fields/{fid}` | Elimina campo |
+
+**Field Options (select/radio/checkbox):**
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/contracts/{id}/steps/{sid}/fields/{fid}/options` | Lista opciones |
+| POST | `.../options` | Agrega opción |
+| PUT | `.../options/{oid}` | Actualiza opción |
+| DELETE | `.../options/{oid}` | Elimina opción |
+
+**Templates (documento del contrato):**
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/contracts/{id}/templates` | Historial de versiones |
+| GET | `/contracts/{id}/templates/current` | Template activo |
+| POST | `/contracts/{id}/templates` | Crea nueva versión |
+
+### Submissions — `/api/v1/submissions`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/submissions/?tenant_id=X` | Lista submissions (paginado, filtros) |
+| POST | `/submissions/` | Crea submission (genera access_token) |
+| GET | `/submissions/{id}` | Resumen completo |
+| PATCH | `/submissions/{id}/status` | Cancela o marca expirada |
+| GET | `/submissions/{id}/files` | Lista archivos subidos |
+| POST | `/submissions/{id}/files/{field_id}` | Sube archivo |
+| GET | `/submissions/{id}/documents` | Lista documentos generados |
+| POST | `/submissions/{id}/documents/generate` | Registra documento generado |
+
+### Public Submissions — `/api/v1/public/submissions` *(sin auth)*
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/public/submissions/{token}` | Datos del formulario por token |
+| POST | `/public/submissions/{token}/steps/{n}` | Guarda valores del paso N |
+| POST | `/public/submissions/{token}/complete` | Completa el formulario |
+| POST | `/public/submissions/{token}/files/{field_id}` | Sube archivo (wizard) |
+| POST | `/public/submissions/{token}/signatures/{field_id}` | Guarda firma digital |
+
+### AI Import — `/api/v1/ai/import`
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/ai/import/?tenant_id=X` | Lista jobs (paginado) |
+| GET | `/ai/import/{id}` | Estado del job |
+| POST | `/ai/import/` | Sube documento para análisis con IA |
 
 ---
 
 ## Variables de Entorno
 
-Todas las variables se documentan en `.env.example`. A continuación el resumen completo:
-
 ```env
 # ======= Application =======
 APP_ENV=development          # development | production
-APP_NAME="FastAPI Project"
+APP_NAME="Dynamic Contracts"
 SECRET_KEY=tu_clave_secreta  # python -c "import secrets; print(secrets.token_hex(32))"
+
+# ======= Database (MariaDB / MySQL) =======
+DB_HOST=localhost
+DB_USER=username
+DB_PASS=password
+DB_NAME=dinamic_contract
+DB_PORT=3306
+DB_ENGINE=mysql+pymysql      # sqlite | mysql+pymysql | postgresql+psycopg2
 
 # ======= Logger =======
 LOGGER_LEVEL=INFO
@@ -93,31 +227,23 @@ LOGGER_MIDDLEWARE_ENABLED=True
 LOGGER_MIDDLEWARE_SHOW_HEADERS=False
 LOGGER_MIDDLEWARE_SHOW_QUERY_PARAMS=True
 LOGGER_MIDDLEWARE_SHOW_BODY=True
-LOGGER_MIDDLEWARE_SHOW_PATH_PARAMS=True   # False = reemplaza URL con template de ruta
+LOGGER_MIDDLEWARE_SHOW_PATH_PARAMS=True
 LOGGER_EXCEPTIONS_ENABLED=False
 
 # ======= Docs =======
-DOCS_ENABLED=True            # False = desactiva /docs, /redoc y /openapi.json
+DOCS_ENABLED=True            # False = desactiva /docs, /redoc, /openapi.json
 
 # ======= Rate Limiting =======
-RATE_LIMIT_DEFAULT=100/minute  # second | minute | hour | day
+RATE_LIMIT_DEFAULT=100/minute
 
 # ======= Pagination =======
-PAGINATION_MAX_SIZE=50       # Máximo items/página. Hard cap en código: 200.
+PAGINATION_MAX_SIZE=50
 
 # ======= Request Size =======
-REQUEST_MAX_SIZE_MB=10       # Aplica a POST, PUT, PATCH
+REQUEST_MAX_SIZE_MB=25       # Subida de archivos hasta 20 MB + overhead
 
 # ======= CORS =======
-CORS_ORIGINS=*               # Separados por coma. Nota: * + credentials no funciona en browsers.
-
-# ======= Database =======
-DB_HOST=localhost
-DB_USER=username
-DB_PASS=password
-DB_NAME=database
-DB_PORT=3306
-DB_ENGINE=sqlite             # sqlite | mysql+pymysql | postgresql+psycopg2
+CORS_ORIGINS=*               # En producción: https://app.tudominio.com
 ```
 
 ---
@@ -125,230 +251,165 @@ DB_ENGINE=sqlite             # sqlite | mysql+pymysql | postgresql+psycopg2
 ## Estructura del Proyecto
 
 ```
-fastapi-template/
+dinamic-contract/
 ├── app/
 │   ├── core/
-│   │   ├── context.py          # ContextVars de request (Request ID, IP, método, etc.)
-│   │   ├── database.py         # Clase Database (SQL directo, ORM, Stored Procedures)
-│   │   ├── environments.py     # Todas las variables de entorno centralizadas
-│   │   ├── limiter.py          # Singleton de slowapi Limiter (rate limiting)
+│   │   ├── context.py          # ContextVars (Request ID, IP, método, ruta)
+│   │   ├── database.py         # Clase Database — SQL directo + pool SQLAlchemy
+│   │   ├── environments.py     # Variables de entorno centralizadas
+│   │   ├── limiter.py          # Singleton Limiter de slowapi
 │   │   ├── logger.py           # get_logger() centralizado
-│   │   └── versioned_app.py    # Factory create_versioned_app() para sub-apps versionadas
+│   │   └── versioned_app.py    # Factory create_versioned_app()
 │   ├── controllers/
-│   │   └── user_controller.py  # Ejemplo de controller (CRUD de usuarios)
+│   │   ├── plan_controller.py
+│   │   ├── tenant_controller.py
+│   │   ├── client_controller.py
+│   │   ├── contract_controller.py  # Steps, Fields, Options, Templates
+│   │   ├── submission_controller.py  # Submissions, Files, Signatures, Docs
+│   │   ├── ai_import_controller.py
+│   │   └── user_controller.py
 │   ├── exceptions/
-│   │   ├── AppHttpException.py     # Excepción HTTP personalizada con tracking
-│   │   ├── HandlerExceptions.py    # Handlers globales (App, Validation, RateLimit, Generic)
+│   │   ├── AppHttpException.py
+│   │   ├── HandlerExceptions.py
 │   │   └── __init__.py
 │   ├── middleware/
-│   │   ├── ContextMiddleware.py    # Genera Request ID, establece ContextVars
-│   │   ├── LoggerMiddleware.py     # Logging de requests/responses
-│   │   └── RequestSizeMiddleware.py # Valida tamaño máximo de body
+│   │   ├── ContextMiddleware.py
+│   │   ├── LoggerMiddleware.py
+│   │   └── RequestSizeMiddleware.py
 │   ├── models/
-│   │   ├── base.py             # DeclarativeBase, TimestampMixin (SQLAlchemy 2.0)
-│   │   ├── user.py             # Modelo ORM de ejemplo (para Alembic)
-│   │   ├── user_model.py       # Modelo de datos SQL directo (para MVC)
-│   │   └── __init__.py         # CRÍTICO: exportar modelos para Alembic
+│   │   ├── base.py                 # DeclarativeBase + TimestampMixin (Alembic)
+│   │   ├── plan_model.py
+│   │   ├── tenant_model.py         # Tenants + Subscriptions + Usage
+│   │   ├── client_model.py
+│   │   ├── contract_model.py       # Contracts, Steps, Fields, Options, Templates
+│   │   ├── submission_model.py     # Submissions, FieldValues, Files, Signatures, Docs
+│   │   ├── ai_import_model.py
+│   │   └── user_model.py
 │   ├── routes/
-│   │   ├── health.py           # GET /health (sin versión, sin rate limiting)
+│   │   ├── health.py               # GET /health
 │   │   └── v1/
-│   │       ├── routes.py       # Agregador de rutas v1
-│   │       └── test.py         # Endpoints de ejemplo y testing
-│   ├── security/
-│   │   ├── crypto.py           # CryptoService (Fernet — cifrado reversible)
-│   │   ├── jwt_service.py      # JWTService (crear y verificar tokens)
-│   │   └── secrets.py          # SecretManager (generar y derivar claves)
+│   │       ├── routes.py           # Agrega todos los routers
+│   │       ├── plans.py
+│   │       ├── tenants.py
+│   │       ├── clients.py
+│   │       ├── contracts.py        # Contracts + Steps + Fields + Options + Templates
+│   │       ├── submissions.py      # Submissions (tenant) + Public wizard
+│   │       ├── ai_import.py
+│   │       └── test.py             # Endpoints de ejemplo
+│   ├── schemas/
+│   │   ├── plan.py
+│   │   ├── tenant.py
+│   │   ├── client.py
+│   │   ├── contract.py
+│   │   ├── submission.py
+│   │   └── ai_import.py
 │   └── utils/
-│       ├── dict_utils.py       # _sanitize_dict() (uso interno)
-│       ├── file_upload.py      # save_upload() / save_uploads()
-│       ├── pagination.py       # PaginationParams, PaginationDep
-│       └── response.py         # ApiResponse[T], success(), paginated(), empty()
-├── uploads/                    # Archivos temporales (ignorado por git, excepto .gitkeep)
-├── alembic/                    # Migraciones de base de datos
-├── docs/                       # Documentación detallada
-├── main.py                     # Punto de entrada: monta sub-apps y /health
+│       ├── file_upload.py          # save_upload() / save_uploads()
+│       ├── pagination.py           # PaginationDep
+│       └── response.py             # ApiResponse[T], success(), paginated(), empty()
+├── docs/
+│   └── database/
+│       └── schema.sql              # DDL completo (MariaDB)
+├── uploads/                        # Archivos temporales (.gitkeep)
+├── main.py
 ├── pyproject.toml
 └── .env.example
 ```
 
 ---
 
-## Arquitectura: API Versionada
+## Modelo de Datos (resumen)
 
-Cada versión de la API es una **sub-aplicación FastAPI independiente** con sus propios middlewares, handlers y documentación.
+```
+subscription_plans          Planes del SaaS (free, starter, pro, enterprise)
+tenants                     Empresas/clientes del SaaS
+tenant_subscriptions        Historial de suscripciones por tenant
+
+users                       Usuarios internos del tenant (admin, editor, viewer)
+clients                     Destinatarios de contratos (no tienen acceso al panel)
+
+contracts                   Definición del contrato (molde del formulario)
+contract_steps              Pasos del wizard
+contract_fields             Campos de cada paso (text, select, file, signature…)
+field_options               Opciones para campos select/radio/checkbox
+contract_templates          Versiones del documento HTML/Jinja2
+
+contract_submissions        Instancia de contrato en proceso de llenado
+submission_field_values     Valores ingresados por el cliente
+submission_files            Archivos subidos durante el wizard
+submission_signatures       Firmas digitales (PNG del canvas)
+generated_documents         Documentos finales generados (PDF/DOCX)
+
+ai_import_jobs              Jobs de análisis de documentos con IA
+```
+
+Vistas disponibles:
+- `v_active_contracts` — Contratos activos con conteo de steps y campos
+- `v_submission_summary` — Submissions con info de contrato, cliente y documento
+- `v_tenant_usage` — Uso de recursos por tenant (para validar límites del plan)
+- `v_fields_with_options` — Campos con sus opciones serializadas en JSON
+
+---
+
+## Arquitectura: API Versionada
 
 ```
 main.py
 ├── GET /health              ← sin versión, sin rate limiting
-└── /api/v1  ←──────────────── v1_app (create_versioned_app("v1"))
-    ├── GET  /docs           ← Swagger de v1
-    ├── GET  /redoc          ← ReDoc de v1
-    └── /test/...            ← rutas de negocio v1
+└── /api/v1  ─────────────── v1_app (create_versioned_app("v1"))
+    ├── GET  /docs
+    ├── GET  /redoc
+    ├── /plans/...
+    ├── /tenants/...
+    ├── /clients/...
+    ├── /contracts/...
+    ├── /submissions/...
+    ├── /public/submissions/...  ← sin auth, acceso por token
+    └── /ai/import/...
 ```
-
-### Agregar v2
-
-```python
-# main.py
-from app.routes.v2.routes import router as v2_router
-
-v2_app = create_versioned_app("v2")
-v2_app.include_router(v2_router)
-app.mount("/api/v2", v2_app)
-```
-
-Crear `app/routes/v2/routes.py` con los nuevos routers. Las rutas v1 no se afectan.
 
 ---
 
 ## Patrones de Uso
 
-### Respuestas Estándar
+### Respuestas estándar
 
 ```python
 from app.utils.response import ApiResponse, success, paginated, empty
 
-# Respuesta simple
-@router.get("/{id}", response_model=ApiResponse[UserOut])
-async def get_user(id: int):
-    user = controller.get_user(id)
-    return success(data=user)
-
-# Con mensaje
-    return success(data=user, message="Usuario creado exitosamente")
-
-# Paginada
-@router.get("/", response_model=ApiResponse[list[UserOut]])
-async def list_users(pagination: PaginationDep):
-    users = model.find_all(limit=pagination.size, offset=pagination.offset)
-    total = model.count()
-    return paginated(users, total=total, pagination=pagination)
-
-# Sin contenido (DELETE)
-@router.delete("/{id}", response_model=ApiResponse[None])
-async def delete_user(id: int):
-    controller.delete_user(id)
-    return empty("Usuario eliminado exitosamente")
+return success(data=obj)
+return success(data=obj, message="Creado exitosamente")
+return paginated(items, total=total, pagination=pagination)
+return empty("Eliminado exitosamente")
 ```
 
-**Formato de respuesta exitosa:**
-```json
-{"data": {"id": 1, "name": "John"}}
-{"data": [...], "pagination": {"page": 1, "size": 20, "total": 150, "pages": 8, "has_next": true, "has_prev": false}}
-{"message": "Usuario eliminado exitosamente"}
-```
+### Errores
 
-**Formato de error** (independiente del envelope):
-```json
-{"detail": {"msg": "Usuario no encontrado", "type": "AppHttpException"}}
-{"detail": {"msg": "Error de validación en: email, age", "type": "RequestValidationError"}}
-{"detail": {"msg": "Demasiadas solicitudes. Límite: 100 per 1 minute", "type": "RateLimitExceeded"}}
+```python
+from app.exceptions import AppHttpException
+
+raise AppHttpException("Contrato no encontrado", 404, {"contract_id": contract_id})
 ```
 
 ### Paginación
 
 ```python
 from app.utils.pagination import PaginationDep
-from app.utils.response import ApiResponse, paginated
 
-@router.get("/users", response_model=ApiResponse[list[dict]])
-async def list_users(pagination: PaginationDep):
-    # pagination.page   → número de página (desde 1)
-    # pagination.size   → items por página
-    # pagination.offset → listo para SQL: LIMIT size OFFSET offset
-    users = model.find_all(limit=pagination.size, offset=pagination.offset)
-    total = model.count()
-    return paginated(users, total=total, pagination=pagination)
+@router.get("/", response_model=ApiResponse[list[ItemOut]])
+async def list_items(pagination: PaginationDep):
+    items = model.find_all(limit=pagination.size, offset=pagination.offset)
+    return paginated(items, total=model.count(), pagination=pagination)
 ```
 
-Query params: `GET /users?page=2&size=10`
-
-### File Upload
+### File upload
 
 ```python
-from fastapi import File, UploadFile
+from app.utils.file_upload import save_upload
 from pathlib import Path
-from app.utils.file_upload import save_upload, save_uploads
-from app.utils.response import ApiResponse, success
 
-@router.post("/avatar", response_model=ApiResponse[dict])
-async def upload_avatar(file: UploadFile = File(...)):
-    file_info = await save_upload(
-        file,
-        allowed_types=["image/jpeg", "image/png", "image/webp"],
-        max_size_mb=2,
-    )
-    file_path = Path(file_info["path"])
-    try:
-        content = file_path.read_bytes()
-        # Subir a S3, procesar imagen, etc.
-        return success(data={"url": "..."}, message="Avatar actualizado")
-    finally:
-        if file_path.exists():
-            file_path.unlink()  # Siempre eliminar el temporal
-```
-
-### Excepciones
-
-```python
-from app.exceptions import AppHttpException
-
-raise AppHttpException(
-    message="Usuario no encontrado",
-    status_code=404,
-    context={"user_id": user_id}  # Solo visible en APP_ENV=development
-)
-```
-
-### Rate Limiting por Ruta
-
-```python
-from fastapi import Request
-from app.core.limiter import limiter
-
-@router.post("/login")
-@limiter.limit("5/minute")          # Límite específico para este endpoint
-async def login(request: Request):  # request es requerido por slowapi
-    ...
-```
-
-### Context (Request ID, IP, etc.)
-
-```python
-from app.core.context import current_http_identifier, current_request_ip
-
-request_id = current_http_identifier.get()
-client_ip  = current_request_ip.get()
-```
-
----
-
-## Flujo de una Request
-
-```
-Cliente
-  ↓
-RequestSizeMiddleware  → rechaza si body > REQUEST_MAX_SIZE_MB (POST/PUT/PATCH)
-  ↓
-CORSMiddleware         → agrega headers CORS, maneja preflight OPTIONS
-  ↓
-ContextMiddleware      → genera Request ID, establece ContextVars
-  ↓
-LoggerMiddleware       → inicia timer, loguea request
-  ↓
-SlowAPIMiddleware      → verifica rate limit por IP
-  ↓
-ExceptionMiddleware    → captura excepciones → handlers → JSONResponse
-  ↓
-Endpoint               → Controller → Model → Database
-  ↓
-(respuesta sube por el mismo stack en orden inverso)
-  ↓
-LoggerMiddleware       → loguea response (status, duración)
-  ↓
-ContextMiddleware      → inyecta X-Request-ID en headers, limpia contexto
-  ↓
-Cliente recibe respuesta con header X-Request-ID
+file_info = await save_upload(file, allowed_types=["image/png"], max_size_mb=5)
+# file_info: {"path": "uploads/...", "original_name": "...", "content_type": "...", "size": N}
 ```
 
 ---
@@ -362,11 +423,10 @@ uv run uvicorn main:app --reload --host 0.0.0.0 --port 8080
 
 # Dependencias
 uv add <paquete>
-uv add --group dev <paquete>
 uv remove <paquete>
 uv sync
 
-# Migraciones
+# Migraciones (Alembic)
 uv run alembic revision --autogenerate -m "descripción"
 uv run alembic upgrade head
 uv run alembic downgrade -1
@@ -376,29 +436,14 @@ uv run alembic history
 
 ---
 
-## Documentación
-
-- [Inicio Rápido](docs/getting-started.md)
-- [Estructura del Proyecto](docs/project-structure.md)
-- [API Versionada](docs/features/api-versioning.md)
-- [Respuestas Estándar](docs/features/response-format.md)
-- [Paginación](docs/features/pagination.md)
-- [File Upload](docs/features/file-upload.md)
-- [Rate Limiting](docs/features/rate-limiting.md)
-- [CORS](docs/features/cors.md)
-- [Middlewares](docs/features/middlewares.md)
-- [Sistema de Logging](docs/features/logging.md)
-- [Manejo de Excepciones](docs/features/exceptions.md)
-- [Base de Datos](docs/features/database.md)
-- [Migraciones](README_MIGRATIONS.md)
-
 ## Tecnologías
 
 - **[FastAPI](https://fastapi.tiangolo.com/)** — Framework web moderno y rápido
-- **[SQLAlchemy 2.0](https://docs.sqlalchemy.org/)** — ORM y SQL toolkit
+- **[SQLAlchemy 2.0](https://docs.sqlalchemy.org/)** — Pool de conexiones y ORM (Alembic)
 - **[Alembic](https://alembic.sqlalchemy.org/)** — Migraciones de base de datos
-- **[Pydantic v2](https://docs.pydantic.dev/)** — Validación de datos y schemas
-- **[slowapi](https://github.com/laurentS/slowapi)** — Rate limiting para Starlette/FastAPI
+- **[Pydantic v2](https://docs.pydantic.dev/)** — Validación y serialización
+- **[slowapi](https://github.com/laurentS/slowapi)** — Rate limiting
+- **[MariaDB 10.6+](https://mariadb.org/)** — Base de datos principal
 - **[uv](https://github.com/astral-sh/uv)** — Gestor de paquetes ultrarrápido
-- **[Ruff](https://docs.astral.sh/ruff/)** — Linter y formateador extremadamente rápido
+- **[Ruff](https://docs.astral.sh/ruff/)** — Linter y formateador
 - **Python 3.13+**
