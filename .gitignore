@@ -79,4 +79,6 @@ Thumbs.db
 
 .secrets.baseline
 
-.claude/
+*.db
+
+.claude/settings.local.json
